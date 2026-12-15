@@ -5,7 +5,7 @@ from functools import partial
 from random import shuffle
 from typing import TYPE_CHECKING
 
-from qt.core import QCheckBox, QDialog, QDialogButtonBox, QGridLayout, QIcon, QLabel, QMenu, QSize, QStyle, Qt, QTabWidget, QTimer, QVBoxLayout, QWidget
+from qt.core import QAbstractItemView, QCheckBox, QComboBox, QPushButton, QDialog, QDialogButtonBox, QGridLayout, QIcon, QLabel, QMenu, QSize, QStyle, Qt, QTabWidget, QTimer, QVBoxLayout, QWidget
 
 from calibre import prepare_string_for_xml
 from calibre.gui2 import JSONConfig, error_dialog, info_dialog
@@ -128,6 +128,55 @@ class SearchDialog(QDialog, Ui_Dialog):
         self.progress_checker.start(100)
 
         self.restore_state()
+        self.setup_batch_downloads()
+
+    def setup_batch_downloads(self) -> None:
+        self.results_view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.results_view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.batch_format = QComboBox(self)
+        self.batch_format.addItem(_('Prefer EPUB'), 'EPUB')
+        self.batch_format.addItem(_('Prefer PDF'), 'PDF')
+        self.batch_format.addItem(_('Any available format'), '')
+        self.batch_format.addItem(_('EPUB only'), 'EPUB_ONLY')
+        self.batch_format.addItem(_('PDF only'), 'PDF_ONLY')
+        self.bottom_layout.insertWidget(0, self.batch_format)
+        select_all = QPushButton(_('Select all results'), self)
+        select_all.clicked.connect(self.results_view.selectAll)
+        self.bottom_layout.insertWidget(1, select_all)
+        batch = QPushButton(_('Download selected'), self)
+        batch.clicked.connect(self.download_selected)
+        self.bottom_layout.insertWidget(2, batch)
+
+    def download_selected(self) -> None:
+        model = self.results_view.model()
+        selection = self.results_view.selectionModel()
+        if not isinstance(model, Matches) or selection is None:
+            return
+        preferred = self.batch_format.currentData()
+        queued = set()
+        count = 0
+        for index in selection.selectedRows(0):
+            result = model.get_result(index)
+            if result is None or not result.downloads:
+                continue
+            formats = {key.upper(): key for key in result.downloads}
+            if preferred.endswith('_ONLY'):
+                key = formats.get(preferred.removesuffix('_ONLY'))
+            else:
+                key = formats.get(preferred) or formats.get('EPUB') or formats.get('PDF') or next(iter(formats.values()), None)
+            if key is None:
+                continue
+            url = result.downloads[key]
+            if url in queued:
+                continue
+            queued.add(url)
+            fname = ascii_filename(result.title[:60] + '.' + key.lower())
+            self.gui.download_ebook(url, filename=fname, create_browser=result.create_browser)
+            count += 1
+        if count:
+            info_dialog(self, _('Downloads queued'), _('%d download(s) queued. Track progress in Jobs.') % count, show=True)
+        else:
+            info_dialog(self, _('No downloads'), _('Select results with downloadable books in the requested format.'), show=True)
 
     def setup_store_checks(self) -> None:
         first_run = self.config.get('first_run', True)
