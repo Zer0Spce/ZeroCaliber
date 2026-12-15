@@ -11,10 +11,12 @@ New-Item -ItemType Directory -Path $root, $stage -Force | Out-Null
 $filename = "calibre-portable-installer-$version.exe"
 $installer = Join-Path $root $filename
 Invoke-WebRequest -Uri "https://download.calibre-ebook.com/$version/$filename" -OutFile $installer
-$signature = (Invoke-WebRequest -Uri "https://calibre-ebook.com/signatures/$filename.sha512").Content
-$expected = [regex]::Match([string]$signature, '(?i)\b[0-9a-f]{128}\b').Value
+$checksumFile = Join-Path $root "$filename.sha512"
+Invoke-WebRequest -Uri "https://calibre-ebook.com/signatures/$filename.sha512" -OutFile $checksumFile
+$signature = [System.IO.File]::ReadAllText($checksumFile)
+$expected = [regex]::Match($signature, '(?i)\b[0-9a-f]{128}\b').Value
 if (-not $expected -or (Get-FileHash $installer -Algorithm SHA512).Hash -ne $expected) {
-    throw 'Upstream installer SHA512 verification failed'
+    throw "Upstream installer SHA512 verification failed. Expected: $expected; actual: $((Get-FileHash $installer -Algorithm SHA512).Hash)"
 }
 $p = Start-Process -FilePath $installer -ArgumentList $stage -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "Portable extraction failed: $($p.ExitCode)" }
