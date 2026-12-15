@@ -37,6 +37,15 @@ class StoreAction(InterfaceAction):
         self.load_menu()
         self.store_menu.addSeparator()
         cm('choose stores', _('Choose stores'), triggered=self.choose)
+        cm('ebook download manager', _('E-book Download Manager'), triggered=self.download_manager)
+
+    def download_manager(self) -> None:
+        from calibre.gui2.store.search.search import SearchDialog
+
+        self.gui.istores.check_for_updates()
+        dialog = SearchDialog(self.gui, self.gui, '')
+        dialog.setWindowTitle(_('E-book Download Manager'))
+        dialog.exec()
 
     def load_menu(self) -> None:
         self.store_list_menu.clear()
