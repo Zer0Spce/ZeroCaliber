@@ -2,12 +2,9 @@
 
 from functools import partial
 
-from qt.core import QIcon
-
 from calibre.gui2 import error_dialog
 from calibre.gui2.actions import InterfaceAction
-from calibre.gui2.dialogs.confirm_delete import confirm
-from calibre.utils.localization import _, localize_user_manual_link
+from calibre.utils.localization import _
 
 
 class StoreAction(InterfaceAction):
@@ -15,7 +12,7 @@ class StoreAction(InterfaceAction):
     action_spec = (
         _('Get books'),
         'store.png',
-        _('Search dozens of online e-book retailers for the cheapest books'),
+        _('Search OceanofPDF'),
         _('G'),
     )
     action_add_menu = True
@@ -31,42 +28,42 @@ class StoreAction(InterfaceAction):
             ac = cm(x, _('Search for %s') % t, triggered=func)
             setattr(self, 'action_search_by_' + x, ac)
         self.store_menu.addSeparator()
-        store_list_menu = self.store_menu.addMenu(_('Stores'))
-        assert store_list_menu is not None
-        self.store_list_menu = store_list_menu
-        self.load_menu()
-        self.store_menu.addSeparator()
-        cm('choose stores', _('Choose stores'), triggered=self.choose)
         cm('ebook download manager', _('E-book Download Manager'), triggered=self.download_manager)
+        cm('oceanofpdf website', _('Open OceanofPDF website'), triggered=self.open_oceanofpdf)
+
+    def open_oceanofpdf(self) -> None:
+        from calibre.gui2 import open_url
+
+        open_url('https://oceanofpdf.com/')
 
     def download_manager(self) -> None:
-        from calibre.gui2.store.search.search import SearchDialog
-
-        self.gui.istores.check_for_updates()
-        dialog = SearchDialog(self.gui, self.gui, '')
-        dialog.setWindowTitle(_('E-book Download Manager'))
-        dialog.exec()
+        self.search()
 
     def load_menu(self) -> None:
-        self.store_list_menu.clear()
-        icon = QIcon.ic('donate.png')
-        for n, p in sorted(self.gui.istores.items(), key=lambda x: x[0].lower()):
-            assert p.base_plugin is not None
-            if p.base_plugin.affiliate:
-                self.store_list_menu.addAction(icon, n, partial(self.open_store, n))
-            else:
-                self.store_list_menu.addAction(n, partial(self.open_store, n))
+        # ZeroCaliber exposes only the configured website in Get books.
+        pass
 
     def do_search(self) -> None:
-        return self.search()
+        self.search()
 
     def search(self, query: str | dict[str, str] = '') -> None:
-        self.gui.istores.check_for_updates()
-        self.show_disclaimer()
-        from calibre.gui2.store.search.search import SearchDialog
+        from urllib.parse import urlencode
 
-        sd = SearchDialog(self.gui, self.gui, query)
-        sd.exec()
+        from qt.core import QInputDialog
+        from calibre.gui2 import open_url
+
+        if isinstance(query, dict):
+            query = ' '.join(query.get(key, '') for key in ('title', 'author'))
+        query = query.strip()
+        if not query:
+            query, accepted = QInputDialog.getText(self.gui, _('OceanofPDF'), _('Search by title, author or ISBN:'))
+            if not accepted:
+                return
+        query = query.strip()
+        url = 'https://oceanofpdf.com/'
+        if query:
+            url += '?' + urlencode({'s': query})
+        open_url(url)
 
     def _get_selected_row(self) -> int | None:
         view = self.gui.current_view()
@@ -131,49 +128,3 @@ class StoreAction(InterfaceAction):
             return
         self.search({'author': self._get_author(row), 'title': self._get_title(row)})
 
-    def choose(self) -> None:
-        from calibre.gui2.store.config.chooser.chooser_dialog import StoreChooserDialog
-
-        d = StoreChooserDialog(self.gui)
-        d.exec()
-        self.gui.load_store_plugins()
-        self.load_menu()
-
-    def open_store(self, store_plugin_name: str) -> None:
-        self.gui.istores.check_for_updates()
-        # self.show_disclaimer()
-        # It's not too important that the updated plugin have finished loading
-        # at this point
-        self.gui.istores.join(1.0)
-        self.gui.istores[store_plugin_name].open(self.gui)
-
-    def show_disclaimer(self) -> None:
-        confirm(
-            (
-                '<p>'
-                + _('calibre helps you find the e-books you want by searching the websites of various commercial and public domain book sources.')
-                + '<p>'
-                + _(
-                    'Using the integrated search you can easily find which '
-                    'store has the book you are looking for, at the best price. '
-                    'You also get DRM status and other useful information.'
-                )
-                + '<p>'
-                + _(
-                    'All transactions (paid or otherwise) are handled between '
-                    'you and the book seller. '
-                    'calibre is not part of this process and any issues related '
-                    'to a purchase should be directed to the website you are '
-                    'buying from. Be sure to double check that any books you get '
-                    'will work with your e-book reader, especially if the book you '
-                    'are buying has '
-                    '<a href="{}">DRM</a>.'
-                ).format(localize_user_manual_link('https://manual.calibre-ebook.com/drm.html'))
-            ),
-            'about_get_books_msg',
-            parent=self.gui,
-            show_cancel_button=False,
-            confirm_msg=_('Show this message again'),
-            pixmap='dialog_information.png',
-            title=_('About Get books'),
-        )
