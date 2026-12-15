@@ -389,6 +389,8 @@ def build_portable(env):
         add_dir_to_zip(zf, base, 'Calibre Portable')
 
     env.portable_uncompressed_size = os.path.getsize(name)
+    # Retain a directly extractable portable archive alongside the installer.
+    shutil.copy2(name, j(env.dist, 'ZeroCaliber-portable-%s.zip' % VERSION))
     subprocess.check_call([PREFIX + r'\bin\elzma.exe', '-9', '--lzip', name])
 
 
