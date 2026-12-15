@@ -37,7 +37,64 @@ class StoreAction(InterfaceAction):
         open_url('https://oceanofpdf.com/')
 
     def download_manager(self) -> None:
-        self.search()
+        from urllib.parse import unquote, urlsplit
+
+        from qt.core import QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QCheckBox
+        from calibre.utils.filenames import ascii_filename
+
+        dialog = QDialog(self.gui)
+        dialog.setWindowTitle(_('E-book Download Manager'))
+        layout = QVBoxLayout(dialog)
+        form = QFormLayout()
+        layout.addLayout(form)
+        search = QLineEdit(dialog)
+        search.setPlaceholderText(_('Title, author or ISBN'))
+        form.addRow(_('OceanofPDF search:'), search)
+        search_button = QPushButton(_('Search website'), dialog)
+        layout.addWidget(search_button)
+        search_button.clicked.connect(lambda: self.search(search.text()))
+        search.returnPressed.connect(lambda: self.search(search.text()))
+
+        hint = QLabel(_('For books you are authorized to obtain, paste an HTTPS link directly to an EPUB or PDF file. Website pages are not direct file links.'), dialog)
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        link = QLineEdit(dialog)
+        link.setPlaceholderText('https://...')
+        form2 = QFormLayout()
+        form2.addRow(_('Authorized file URL:'), link)
+        layout.addLayout(form2)
+        rights = QCheckBox(_('I have permission to download this book, or it is in the public domain.'), dialog)
+        layout.addWidget(rights)
+        download = QPushButton(_('Download and import into library'), dialog)
+        download.setEnabled(False)
+        rights.toggled.connect(download.setEnabled)
+        layout.addWidget(download)
+
+        def enqueue() -> None:
+            try:
+                url = link.text().strip()
+                parts = urlsplit(url)
+                name = unquote(parts.path.rsplit('/', 1)[-1])
+                if parts.scheme.lower() != 'https' or not parts.hostname or parts.username or parts.password:
+                    raise ValueError(_('Enter a valid HTTPS file URL.'))
+                ext = name.rsplit('.', 1)[-1].lower()
+                if ext not in ('epub', 'pdf'):
+                    raise ValueError(_('The URL must point to an EPUB or PDF file.'))
+                if not rights.isChecked():
+                    return
+                filename = ascii_filename(name.rsplit('.', 1)[0][:60]) + '.' + ext
+                self.gui.download_ebook(url, filename=filename, retry_count=2, skip_duplicates=True)
+                link.clear()
+                rights.setChecked(False)
+            except ValueError as err:
+                error_dialog(dialog, _('Invalid download link'), str(err), show=True)
+
+        download.clicked.connect(enqueue)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=dialog)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.resize(540, 260)
+        dialog.exec()
 
     def load_menu(self) -> None:
         # ZeroCaliber exposes only the configured website in Get books.
