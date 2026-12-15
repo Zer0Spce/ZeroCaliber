@@ -21,6 +21,7 @@ from polyglot.builtins import as_unicode
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from threading import Event
+    from queue import Queue
 
     from qt.core import QWidget
 
@@ -99,7 +100,7 @@ class EbookDownload:
         create_browser: Callable[[], Browser] | None = None,
         log: GUILog | None = None,
         abort: Event | None = None,
-        notifications: object = None,
+        notifications: Queue[tuple[float, str]] | None = None,
         retry_count: int = 0,
         skip_duplicates: bool = False,
     ) -> None:
@@ -107,6 +108,7 @@ class EbookDownload:
             tags = []
         dfilename = ''
         try:
+            retry_count = max(0, min(retry_count, 5))
             for attempt in range(retry_count + 1):
                 try:
                     dfilename = self._download(cookie_file, url, filename, save_loc, add_to_lib, create_browser)
@@ -124,6 +126,8 @@ class EbookDownload:
             if notifications is not None:
                 notifications.put((0.95, _('Finalizing download')))
             self._save_as(dfilename, save_loc)
+            if notifications is not None:
+                notifications.put((1.0, _('Download finished')))
         finally:
             try:
                 if dfilename:
