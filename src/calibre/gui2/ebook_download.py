@@ -75,9 +75,13 @@ def download_file(url: str, cookie_file: str | None = None, filename: str | None
         if not filename:
             filename = get_download_filename(r)
         temp_path = os.path.join(PersistentTemporaryDirectory(), filename)
-        with open(temp_path, 'w+b') as tf:
-            shutil.copyfileobj(r, tf)
-            dfilename = tf.name
+        try:
+            with open(temp_path, 'w+b') as tf:
+                shutil.copyfileobj(r, tf)
+                dfilename = tf.name
+        except BaseException:
+            shutil.rmtree(os.path.dirname(temp_path), ignore_errors=True)
+            raise
 
     return dfilename
 
@@ -96,13 +100,29 @@ class EbookDownload:
         log: GUILog | None = None,
         abort: Event | None = None,
         notifications: object = None,
+        retry_count: int = 0,
+        skip_duplicates: bool = False,
     ) -> None:
         if tags is None:
             tags = []
         dfilename = ''
         try:
-            dfilename = self._download(cookie_file, url, filename, save_loc, add_to_lib, create_browser)
-            self._add(dfilename, gui, add_to_lib, tags)
+            for attempt in range(retry_count + 1):
+                try:
+                    dfilename = self._download(cookie_file, url, filename, save_loc, add_to_lib, create_browser)
+                    break
+                except OSError as err:
+                    code = getattr(err, 'code', None)
+                    if attempt >= retry_count or (code is not None and code not in (408, 429, 500, 502, 503, 504)):
+                        raise
+                    if log is not None:
+                        log('Retrying download:', attempt + 1)
+                    time.sleep(min(2 ** attempt, 8))
+            if notifications is not None:
+                notifications.put((0.8, _('Importing book')))
+            self._add(dfilename, gui, add_to_lib, tags, skip_duplicates)
+            if notifications is not None:
+                notifications.put((0.95, _('Finalizing download')))
             self._save_as(dfilename, save_loc)
         finally:
             try:
@@ -119,7 +139,7 @@ class EbookDownload:
             return ''
         return download_file(url, cookie_file, filename, create_browser=create_browser)
 
-    def _add(self, filename: str, gui: Main, add_to_lib: bool, tags: Iterable[str]) -> None:
+    def _add(self, filename: str, gui: Main, add_to_lib: bool, tags: Iterable[str], skip_duplicates: bool = False) -> None:
         if not add_to_lib or not filename:
             return
 
@@ -149,8 +169,9 @@ class EbookDownload:
                 if new_authors != mi.authors:
                     mi.authors = new_authors
                     mi.author_sort = db.new_api.author_sort_from_authors(mi.authors)
-            book_id = db.create_book_entry(mi)
-            assert book_id is not None  # add_duplicates is True so a book is always created
+            book_id = db.create_book_entry(mi, add_duplicates=not skip_duplicates)
+            if book_id is None:
+                return
             db.new_api.add_format(book_id, ext.upper(), path)
         gui.library_view.model().books_added(1)
 
@@ -174,6 +195,8 @@ def start_ebook_download(
     add_to_lib: bool = True,
     tags: Iterable[str] | None = None,
     create_browser: Callable[[], Browser] | None = None,
+    retry_count: int = 0,
+    skip_duplicates: bool = False,
 ) -> None:
     if tags is None:
         tags = []
@@ -183,7 +206,7 @@ def start_ebook_download(
         description,
         gui_ebook_download,
         (gui, cookie_file, url, filename, save_loc, add_to_lib, tags, create_browser),
-        {},
+        {'retry_count': retry_count, 'skip_duplicates': skip_duplicates},
         callback,
         max_concurrent_count=2,
         killable=False,
@@ -201,6 +224,8 @@ class EbookDownloadMixin:
         add_to_lib: bool = True,
         tags: str | list[str] | tuple[str, ...] | None = None,
         create_browser: Callable[[], Browser] | None = None,
+        retry_count: int = 0,
+        skip_duplicates: bool = False,
     ) -> None:
         if tags is None:
             tags = []
@@ -218,6 +243,8 @@ class EbookDownloadMixin:
             add_to_lib,
             tags,
             create_browser,
+            retry_count,
+            skip_duplicates,
         )
         self.status_bar.show_message(_('Downloading') + ' ' + as_unicode(filename or url, errors='replace'), 3000)
 
