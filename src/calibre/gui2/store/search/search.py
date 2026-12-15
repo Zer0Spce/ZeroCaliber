@@ -139,13 +139,19 @@ class SearchDialog(QDialog, Ui_Dialog):
         self.batch_format.addItem(_('Any available format'), '')
         self.batch_format.addItem(_('EPUB only'), 'EPUB_ONLY')
         self.batch_format.addItem(_('PDF only'), 'PDF_ONLY')
+        self.batch_skip_duplicates = QCheckBox(_('Skip duplicates'), self)
+        self.batch_skip_duplicates.setChecked(True)
+        self.batch_retry = QCheckBox(_('Retry failed transfers'), self)
+        self.batch_retry.setChecked(True)
         self.bottom_layout.insertWidget(0, self.batch_format)
+        self.bottom_layout.insertWidget(1, self.batch_skip_duplicates)
+        self.bottom_layout.insertWidget(2, self.batch_retry)
         select_all = QPushButton(_('Select all results'), self)
         select_all.clicked.connect(self.results_view.selectAll)
-        self.bottom_layout.insertWidget(1, select_all)
+        self.bottom_layout.insertWidget(3, select_all)
         batch = QPushButton(_('Download selected'), self)
         batch.clicked.connect(self.download_selected)
-        self.bottom_layout.insertWidget(2, batch)
+        self.bottom_layout.insertWidget(4, batch)
 
     def download_selected(self) -> None:
         model = self.results_view.model()
@@ -171,7 +177,11 @@ class SearchDialog(QDialog, Ui_Dialog):
                 continue
             queued.add(url)
             fname = ascii_filename(result.title[:60] + '.' + key.lower())
-            self.gui.download_ebook(url, filename=fname, create_browser=result.create_browser)
+            self.gui.download_ebook(
+                url, filename=fname, create_browser=result.create_browser,
+                retry_count=2 if self.batch_retry.isChecked() else 0,
+                skip_duplicates=self.batch_skip_duplicates.isChecked(),
+            )
             count += 1
         if count:
             info_dialog(self, _('Downloads queued'), _('%d download(s) queued. Track progress in Jobs.') % count, show=True)
